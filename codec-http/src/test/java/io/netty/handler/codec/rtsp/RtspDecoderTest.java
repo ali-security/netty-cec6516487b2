@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -98,5 +99,23 @@ public class RtspDecoderTest {
         assertSame(RtspVersions.RTSP_1_0, request.protocolVersion());
         request.release();
         assertFalse(ch.finish());
+    }
+
+    @Test
+    public void testRejectsTrailingNulInMethodName() {
+        byte[] data = ("PLAY\u0000 rtsp://172.20.184.218:554/stream RTSP/1.0\r\n"
+            + "CSeq: 1\r\n\r\n")
+            .getBytes(CharsetUtil.ISO_8859_1);
+
+        EmbeddedChannel ch = new EmbeddedChannel(new RtspDecoder());
+        ch.writeInbound(Unpooled.wrappedBuffer(data));
+
+        HttpObject res = ch.readInbound();
+        assertNotNull(res);
+        assertInstanceOf(HttpRequest.class, res);
+        HttpRequest req = (HttpRequest) res;
+        assertFalse(req.decoderResult().isSuccess());
+
+        ch.finishAndReleaseAll();
     }
 }
