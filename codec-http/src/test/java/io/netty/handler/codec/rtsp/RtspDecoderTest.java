@@ -21,10 +21,15 @@ import io.netty.handler.codec.http.FullHttpRequest;
 import io.netty.handler.codec.http.FullHttpResponse;
 import io.netty.handler.codec.http.HttpObject;
 import io.netty.handler.codec.http.HttpObjectAggregator;
+import io.netty.handler.codec.http.HttpRequest;
+import io.netty.util.CharsetUtil;
+import io.netty.util.ReferenceCountUtil;
 import org.junit.jupiter.api.Test;
 
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -68,5 +73,30 @@ public class RtspDecoderTest {
         assertNotNull(res2);
         assertTrue(res2 instanceof FullHttpResponse);
         ((FullHttpResponse) res2).release();
+    }
+
+    @Test
+    public void testNulInVersionTokenIsRejected() {
+        // A NUL right before the version token must be rejected and not trimmed away.
+        EmbeddedChannel ch = new EmbeddedChannel(new RtspDecoder());
+        assertTrue(ch.writeInbound(Unpooled.copiedBuffer(
+                "OPTIONS rtsp://localhost/ " + (char) 0 + "RTSP/1.0\r\nCSeq: 1\r\n\r\n", CharsetUtil.US_ASCII)));
+        HttpRequest request = ch.readInbound();
+        assertTrue(request.decoderResult().isFailure());
+        assertTrue(request.decoderResult().cause() instanceof IllegalArgumentException);
+        ReferenceCountUtil.release(request);
+        assertFalse(ch.finish());
+    }
+
+    @Test
+    public void testNormalRequestStillDecodes() {
+        EmbeddedChannel ch = new EmbeddedChannel(new RtspDecoder(), new HttpObjectAggregator(1048576));
+        assertTrue(ch.writeInbound(Unpooled.copiedBuffer(
+                "OPTIONS rtsp://localhost/ RTSP/1.0\r\nCSeq: 1\r\n\r\n", CharsetUtil.US_ASCII)));
+        FullHttpRequest request = ch.readInbound();
+        assertTrue(request.decoderResult().isSuccess());
+        assertSame(RtspVersions.RTSP_1_0, request.protocolVersion());
+        request.release();
+        assertFalse(ch.finish());
     }
 }
